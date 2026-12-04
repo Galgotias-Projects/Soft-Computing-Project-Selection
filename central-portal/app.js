@@ -6,6 +6,18 @@ function message(selector, text, kind = 'error') {
   const element = $(selector); element.textContent = text; element.className = `message ${kind}`; element.hidden = !text;
 }
 
+function validateLinkedInPostInput(value) {
+  const url = String(value || '').trim();
+  if (/^https?:\/\/(?:www\.)?lnkd\.in(?:[/?#]|$)/i.test(url)) {
+    throw new Error('This is a LinkedIn short link (lnkd.in). Open it in your browser, wait for the project post to load, then copy the full linkedin.com/posts/... or linkedin.com/feed/update/... address from the address bar and paste it here.');
+  }
+  const postPattern = /^https:\/\/(?:www\.)?linkedin\.com\/(?:posts\/[a-z0-9_-]+|feed\/update\/urn:li:(?:activity|share|ugcPost):[0-9]+)\/?(?:[?#][^\s<>"\\]*)?$/i;
+  if (url.length > 1000 || !postPattern.test(url)) {
+    throw new Error('Paste the full HTTPS address of your project post: linkedin.com/posts/... or linkedin.com/feed/update/.... A profile, university page or short link cannot be used.');
+  }
+  return url.split(/[?#]/, 1)[0];
+}
+
 function api(action, payload = {}) {
   if (!config.apiUrl || config.apiUrl.includes('PASTE_YOUR')) throw new Error('The portal is being configured. Please contact the course coordinator.');
   return new Promise((resolve, reject) => {
@@ -145,6 +157,7 @@ function renderDashboard(data) {
   $('#linkedin-fields').hidden = !hasLinkedInField;
   $('#linkedin-fields').disabled = !hasLinkedInField || !selected.accepting || !finalReady;
   $('#linkedin-post-url').value = hasLinkedInField ? selected.linkedinPostUrl : '';
+  message('#linkedin-link-message', '');
   $('#selected-step').value = selected.step;
   $('#submission-heading').textContent = `Submit or update ${selected.label}`;
   $('#submission-help').textContent = selected.blockedReason || (selected.accepting
@@ -210,6 +223,7 @@ $('#submission-form').addEventListener('submit', async (event) => {
   if (button.disabled) return;
   button.disabled = true; button.textContent = 'Submitting…';
   try {
+    const validatedPostUrl = state.selectedStep === 'STEP_8' ? validateLinkedInPostInput($('#linkedin-post-url').value) : undefined;
     const needsPresentation = ['STEP_7','STEP_8'].includes(state.selectedStep);
     const reusePresentation = needsPresentation && $('#reuse-presentation').checked;
     let presentation;
@@ -234,7 +248,7 @@ $('#submission-form').addEventListener('submit', async (event) => {
       checks: { inference: $('#check-inference').checked, validation: $('#check-validation').checked,
         output: $('#check-output').checked, documentation: $('#check-documentation').checked }
     } : undefined;
-    const linkedinPostUrl = $('#linkedin-fields').disabled ? undefined : $('#linkedin-post-url').value.trim();
+    const linkedinPostUrl = $('#linkedin-fields').disabled ? undefined : validatedPostUrl;
     const finalEvidence = needsPresentation ? {demoMode:$('#final-demo-mode').value,demoUrl:$('#final-demo-url').value.trim(),presentationReferenceUrl:$('#presentation-reference-url').value.trim()} : undefined;
     const linkedinChecks = state.selectedStep==='STEP_8' ? {repository:$('#linkedin-check-repository').checked,description:$('#linkedin-check-description').checked,credits:$('#linkedin-check-credits').checked} : undefined;
     if(needsPresentation && (!finalEvidence.demoMode || !finalEvidence.demoUrl)) throw new Error('Choose your demonstration type and enter the public UI or demo evidence link.');
@@ -249,6 +263,13 @@ $('#submission-form').addEventListener('submit', async (event) => {
     message('#submission-message', result.message, 'success'); renderDashboard(result.dashboard);
   } catch (error) { message('#submission-message', error.message); }
   finally { button.textContent = 'Submit work'; button.disabled = !(state.dashboard?.milestones.find((item) => item.step === state.selectedStep)?.accepting) || (['STEP_7','STEP_8'].includes(state.selectedStep) && (!state.dashboard?.presentationUploads?.ready || !state.dashboard?.finalEvidence?.ready)); }
+});
+
+$('#linkedin-post-url').addEventListener('input', () => {
+  const value = $('#linkedin-post-url').value.trim();
+  if (!value) return message('#linkedin-link-message', '');
+  try { validateLinkedInPostInput(value); message('#linkedin-link-message', 'Full post link format accepted. Check that it opens your team project post.', 'success'); }
+  catch (error) { message('#linkedin-link-message', error.message); }
 });
 
 $('#reuse-presentation').addEventListener('change', () => {

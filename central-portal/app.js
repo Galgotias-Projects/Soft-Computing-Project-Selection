@@ -79,12 +79,13 @@ function escapeHtml(value) {
 }
 
 function milestoneTone(item, feedback = {}) {
-  // Upcoming deadlines retain the normal appearance, including unsubmitted work.
+  // Published revision feedback must stay visible even before the deadline.
+  const status = String(feedback.status || '').trim().toLowerCase().replaceAll('_', ' ');
+  if (feedback.published && /revision|improv|revise/.test(status)) return 'status-revision';
+  // Unsubmitted future work keeps the normal appearance.
   if (item.active === false || !item.hasDeadline || !(Number(item.overdueDays) > 0)) return '';
   if (item.status === 'NOT_SUBMITTED') return 'status-missing';
   if (!feedback.published) return '';
-  const status = String(feedback.status || '').trim().toLowerCase().replaceAll('_', ' ');
-  if (/revision|improv|revise/.test(status)) return 'status-revision';
   if (/^(provisionally )?accepted$/.test(status)) return 'status-accepted';
   return '';
 }
@@ -279,4 +280,5 @@ $('#reuse-presentation').addEventListener('change', () => {
   if (reuse) $('#presentation-file').value = '';
 });
 $('#sign-out').addEventListener('click', () => { $('#dashboard').hidden = true; $('#lookup-card').hidden = false; $('#lookup-form').reset(); $('#submission-form').reset(); $('#grade-review-form').reset(); message('#lookup-message', ''); message('#submission-message', ''); message('#grade-review-result',''); state.reviewStep='';state.reviewSignature='';state.reviewRequestId=''; state.admissionNumber = ''; state.accessCode = ''; state.selectedStep = 'STEP_1'; state.dashboard = null; });
+
 

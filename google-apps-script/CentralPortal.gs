@@ -130,7 +130,7 @@ function portalDashboard(team) {
     }
     return {published:false};
   };
-  return {gradeReviews:gradeReviewDashboard(team),finalEvidence:{ready:finalEvidenceReady(h)},team,milestones:PORTAL_STEPS.map(step=>milestone(step,stepLabel(step))),latestRepositoryUrl:step1?step1[ix('Repository URL')]:(legacyStep1?legacyStep1.repositoryUrl:'') ,evaluations:Object.fromEntries(PORTAL_STEPS.map(step=>[step,evaluationFor(step)])),presentationUploads:typeof presentationUploadStatus==='function'?presentationUploadStatus():{ready:false}};
+  return {finalGrades:finalGradeDashboard(team),gradeReviews:gradeReviewDashboard(team),finalEvidence:{ready:finalEvidenceReady(h)},team,milestones:PORTAL_STEPS.map(step=>milestone(step,stepLabel(step))),latestRepositoryUrl:step1?step1[ix('Repository URL')]:(legacyStep1?legacyStep1.repositoryUrl:'') ,evaluations:Object.fromEntries(PORTAL_STEPS.map(step=>[step,evaluationFor(step)])),presentationUploads:typeof presentationUploadStatus==='function'?presentationUploadStatus():{ready:false}};
 }
 
 const GRADE_REVIEW_SHEET = 'Grade Review Requests';
@@ -296,3 +296,26 @@ function submitPortalMilestone(team, body) {
   } finally {lock.releaseLock();}
 }
 
+
+ // Read only this authenticated team's final marks from the authoritative grade sheet.
+function finalGradeDashboard(team) {
+  try {
+    const book = SpreadsheetApp.openById('1f4Ez07QD2VU-O2lxSVhs3nIGrHV6-eT3UUMa6vxxVas');
+    const normalise = value => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const members = [];
+    ['Final 32', 'Final 33'].forEach(name => {
+      const sheet = book.getSheetByName(name);
+      if (!sheet || sheet.getLastRow() < 2) return;
+      const rows = sheet.getRange(1, 1, sheet.getLastRow(), 16).getDisplayValues();
+      rows.slice(1).forEach(row => {
+        if (normalise(row[4]) !== normalise(team.teamName) || row[14] !== 'FINALIZED') return;
+        if (!row[2] || !/^\d+(?:\.\d+)?$/.test(row[12]) || Number(row[12]) > 25) return;
+        members.push({ name:row[1], admissionNumber:row[2], section:row[0], attendance:row[5], projectRaw:row[6], gitPenalty:row[7], projectAdjusted:row[8], presentationViva:row[9], finalTotal:row[12] });
+      });
+    });
+    return {ready:true, members, basis:'Project work /20 + recorded presentation and viva /5. Step grades already include late deductions; no second late deduction.'};
+  } catch (error) {
+    console.error('Final grade read failed: ' + error.message);
+    return {ready:false, members:[], basis:'Final marks are temporarily unavailable. Refresh the dashboard shortly.'};
+  }
+}

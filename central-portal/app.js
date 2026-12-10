@@ -69,7 +69,7 @@ function dueText(item, feedback = {}) {
   if (item.status === 'NEEDS_IMPROVEMENT') return 'Needs improvement';
   if (item.status === 'SUBMITTED_LATE') return `Submitted late · ${item.lateDays} day(s) overdue`;
   if (item.status === 'SUBMITTED') return 'Submitted · awaiting review';
-  if (item.active === false) return 'Upcoming · not active yet';
+  if (item.active === false) return Number(item.overdueDays) > 0 ? 'Closed · not submitted' : 'Upcoming · not active yet';
   if (!item.hasDeadline) return item.accepting ? 'Open for submission' : 'Not active yet';
   return item.overdueDays > 0 ? `Overdue by ${item.overdueDays} day(s)` : `Due ${item.deadlineDisplay}`;
 }
@@ -83,7 +83,7 @@ function milestoneTone(item, feedback = {}) {
   const status = String(feedback.status || '').trim().toLowerCase().replaceAll('_', ' ');
   if (feedback.published && /revision|improv|revise/.test(status)) return 'status-revision';
   // Unsubmitted future work keeps the normal appearance.
-  if (item.active === false || !item.hasDeadline || !(Number(item.overdueDays) > 0)) return '';
+  if (!item.hasDeadline || !(Number(item.overdueDays) > 0)) return '';
   if (item.status === 'NOT_SUBMITTED') return 'status-missing';
   if (!feedback.published) return '';
   if (/^(provisionally )?accepted$/.test(status)) return 'status-accepted';
@@ -112,8 +112,26 @@ function renderGradeReview(data, feedback, step) {
   $('#grade-review-history').innerHTML=requests.slice(0,5).map(r=>`<article class="review-request"><p><strong>${escapeHtml(labels[r.status] || 'Pending review')}</strong> · ${escapeHtml(r.requestedAt)} · ${escapeHtml(r.type)}</p><p>${escapeHtml(r.message)}</p>${r.evidenceUrl ? `<p><a href="${escapeHtml(r.evidenceUrl)}" target="_blank" rel="noopener">Supporting evidence</a></p>` : ''}<p>Grade when requested: ${escapeHtml(r.grade)} · Request ${escapeHtml(r.id)}</p>${r.response ? `<p><strong>Faculty reply:</strong> ${escapeHtml(r.response)}</p>` : ''}</article>`).join('');
 }
 
+
+function renderFinalGrades(data) {
+  const host = $('#final-grade-content'), grades = data.finalGrades;
+  if (!grades || !grades.ready) {
+    host.textContent = 'Final marks are temporarily unavailable. Refresh the dashboard shortly.';
+    return;
+  }
+  if (!grades.members.length) {
+    host.textContent = 'No final student mark is linked to this team yet. Contact faculty if your name is missing.';
+    return;
+  }
+  host.innerHTML = '<p>' + escapeHtml(grades.basis) + '</p><div class="final-grade-scroll"><table class="final-grade-table"><thead><tr><th scope="col">Student</th><th scope="col">Admission number</th><th scope="col">Attendance</th><th scope="col">Project /20</th><th scope="col">Presentation and viva /5</th><th scope="col">Final /25</th></tr></thead><tbody>' +
+    grades.members.map(m => '<tr><th scope="row">' + escapeHtml(m.name) + '</th><td>' + escapeHtml(m.admissionNumber) + '</td><td>' + escapeHtml(m.attendance) + '</td><td>' + escapeHtml(m.projectAdjusted) + '</td><td>' + escapeHtml(m.presentationViva) + '</td><td><strong>' + escapeHtml(m.finalTotal) + '</strong></td></tr>').join('') +
+    '</tbody></table></div><p>These final marks come directly from the faculty grade sheet. The step marks and review comments appear below.</p>' +
+    (grades.members.some(m => parseFloat(m.gitPenalty) > 0) ? '<p>Your project mark already includes the approved Git penalty shown in the grade sheet.</p>' : '');
+}
+
 function renderDashboard(data) {
   state.dashboard = data;
+  renderFinalGrades(data);
   $('#project-title').textContent = `${data.team.projectId} · ${data.team.projectTitle}`;
   $('#team-summary').textContent = `${data.team.teamName} · Leader: ${data.team.leaderName}`;
   $('#repository-url').value = ''; // Always require a fresh repository URL for the selected step.
@@ -161,11 +179,11 @@ function renderDashboard(data) {
   message('#linkedin-link-message', '');
   $('#selected-step').value = selected.step;
   $('#submission-heading').textContent = `Submit or update ${selected.label}`;
-  $('#submission-help').textContent = selected.blockedReason || (selected.accepting
+  $('#submission-help').textContent = (!selected.accepting && selected.active === false && Number(selected.overdueDays) > 0 ? 'Submissions are closed. You can still read your grades and feedback.' : selected.blockedReason) || (selected.accepting
     ? (selected.status === 'NOT_SUBMITTED' ? 'Submit your first version.' : 'A new submission replaces the visible version while preserving the earlier version for the teacher.')
     : (selected.active === false ? 'This milestone is planned. Submissions will open later.' : 'Submissions are currently unavailable for this step.'));
   $('#submit-work').disabled = !selected.accepting || (needsPresentation && (!uploadReady || !finalReady));
-  $('#deadline-notes').innerHTML = data.milestones.map((item) => `<li><strong>${escapeHtml(item.label)}:</strong> ${escapeHtml(item.deadlineDisplay)}${item.hasDeadline ? ' IST' : ''}. ${item.accepting ? 'Submissions open.' : escapeHtml(item.blockedReason || 'Submissions unavailable.')}</li>`).join('');
+  $('#deadline-notes').innerHTML = data.milestones.map((item) => `<li><strong>${escapeHtml(item.label)}:</strong> ${escapeHtml(item.deadlineDisplay)}${item.hasDeadline ? ' IST' : ''}. ${item.accepting ? 'Submissions open.' : escapeHtml(item.active === false && Number(item.overdueDays) > 0 ? 'Submissions closed.' : (item.blockedReason || 'Submissions unavailable.'))}</li>`).join('');
   const feedback = (data.evaluations || {})[selected.step] || {};
   $('#evaluation').className = milestoneTone(selected, feedback);
   $('#evaluation').innerHTML = feedback.published
